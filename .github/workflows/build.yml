@@ -42,6 +42,37 @@ jobs:
           echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
           xcodebuild -version
 
+      # ONNX Runtime's binaries come from Microsoft's download host, whose TLS certificate is
+      # currently invalid, so SwiftPM refuses them. Fetch the two archives here (main host, then
+      # Microsoft's older Azure host), accept them only if they match the SHA-256 pinned in
+      # Vendor/onnxruntime-swift-package-manager/Package.swift, and point the package at the local
+      # copies through the variables that manifest reads.
+      - name: Fetch ONNX Runtime
+        run: |
+          set -euo pipefail
+          DEST=Vendor/onnxruntime-swift-package-manager/pods
+          mkdir -p "$DEST"
+          fetch() {
+            local name=$1 sum=$2 out="$DEST/$1"
+            for base in https://download.onnxruntime.ai https://onnxruntimepackages.z14.web.core.windows.net; do
+              rm -f "$out"
+              curl -fsSL --retry 3 "$base/$name" -o "$out" 2>/dev/null \
+                || curl -kfsSL --retry 3 "$base/$name" -o "$out" 2>/dev/null \
+                || { echo "no $name from $base"; continue; }
+              if echo "$sum  $out" | shasum -a 256 -c -; then
+                echo "got $name from $base"
+                return 0
+              fi
+              echo "checksum mismatch for $name from $base"
+            done
+            return 1
+          }
+          fetch pod-archive-onnxruntime-c-1.24.2.zip f7100a992d2a8135168c8afd831e6a58b465349101982aa58b3e11d36e600b54
+          fetch pod-archive-onnxruntime-extensions-c-0.13.0.zip 346522d1171d4c99cb0908fa8e4e9330a4a6aad39cd83ce36eb654437b33e6b5
+          echo "ORT_POD_LOCAL_PATH=pods/pod-archive-onnxruntime-c-1.24.2.zip" >> "$GITHUB_ENV"
+          echo "ORT_EXTENSIONS_POD_LOCAL_PATH=pods/pod-archive-onnxruntime-extensions-c-0.13.0.zip" >> "$GITHUB_ENV"
+          ls -lh "$DEST"
+
       # Packages resolved on their own, with the full output, so a failure says which package
       # and why (xcbeautify hides the reason under "Could not resolve package dependencies").
       - name: Resolve packages
