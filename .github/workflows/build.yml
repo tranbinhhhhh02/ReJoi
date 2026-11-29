@@ -42,12 +42,18 @@ jobs:
           echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
           xcodebuild -version
 
-      - name: Cache Swift packages
-        uses: actions/cache@v4
-        with:
-          path: .spm
-          key: spm-${{ runner.os }}-${{ hashFiles('BitChordKit/Package.resolved', 'BitChord.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-          restore-keys: spm-${{ runner.os }}-
+      # Packages resolved on their own, with the full output, so a failure says which package
+      # and why (xcbeautify hides the reason under "Could not resolve package dependencies").
+      - name: Resolve packages
+        run: |
+          set -o pipefail
+          rm -rf .spm
+          xcodebuild -resolvePackageDependencies \
+            -workspace BitChord.xcworkspace -scheme BitChord \
+            -clonedSourcePackagesDirPath .spm \
+            -skipPackagePluginValidation -skipMacroValidation 2>&1 | tee resolve.log
+          echo "---- packages ----"
+          ls .spm/checkouts .spm/artifacts 2>/dev/null || true
 
       - name: Build
         run: |
@@ -64,7 +70,9 @@ jobs:
 
       - name: Show compiler errors
         if: failure()
-        run: grep -E "error:" build.log | sort -u | head -200 || true
+        run: |
+          echo "==== resolve ===="; tail -n 40 resolve.log 2>/dev/null || true
+          echo "==== compile errors ===="; grep -E "error:" build.log 2>/dev/null | sort -u | head -200 || true
 
       - name: Package IPA
         run: |
